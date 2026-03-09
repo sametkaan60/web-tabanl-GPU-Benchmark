@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mega GPU Benchmark Suite - 10 Demos (FIXED)</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; font-family: 'Segoe UI', monospace; }
+        canvas { display: block; }
+        
+        /* UI Katmanı */
+        #ui-container {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        /* Bilgi Paneli */
+        #stats-box {
+            margin: 20px;
+            padding: 20px;
+            background: rgba(0, 0, 0, 0.8);
+            border-left: 4px solid #00ffcc;
+            backdrop-filter: blur(5px);
+            max-width: 300px;
+            color: #fff;
+        }
+        h1 { margin: 0 0 10px 0; font-size: 18px; color: #00ffcc; text-transform: uppercase; letter-spacing: 2px; }
+        .stat { font-size: 14px; color: #ccc; margin-bottom: 4px; }
+        .val { color: #fff; font-weight: bold; }
+        #fps { font-size: 28px; color: #ff0055; text-shadow: 0 0 10px rgba(255, 0, 85, 0.5); }
+        #step-count-label { font-weight: bold; color: #00ffcc; }
+
+        /* Kontrol Paneli */
+        #controls {
+            pointer-events: auto;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            background: linear-gradient(to top, rgba(0,0,0,0.9), transparent);
+        }
+
+        /* Zorluk Çubuğu */
+        #difficulty-control {
+            width: 100%;
+            max-width: 800px;
+            margin-bottom: 20px;
+            padding: 10px;
+            background: rgba(50, 50, 50, 0.5);
+            border-radius: 5px;
+            color: #fff;
+        }
+        .difficulty-label {
+            color: #00ffcc;
+            font-size: 16px;
+            margin-bottom: 5px;
+            display: flex;
+            justify-content: space-between;
+        }
+        #difficulty-slider {
+            width: 100%;
+            height: 8px;
+            background: #444;
+            -webkit-appearance: none;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        #difficulty-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 15px;
+            height: 15px;
+            background: #ff0055;
+            border-radius: 50%;
+            border: 2px solid #fff;
+            box-shadow: 0 0 10px #ff0055;
+        }
+
+        /* Butonlar */
+        .btn-container {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 10px;
+            width: 100%;
+            max-width: 800px;
+        }
+        .btn {
+            background: rgba(0, 255, 204, 0.1);
+            border: 1px solid #00ffcc;
+            color: #00ffcc;
+            padding: 10px 10px;
+            cursor: pointer;
+            font-family: monospace;
+            font-size: 11px;
+            text-transform: uppercase;
+            transition: all 0.3s;
+            clip-path: polygon(10% 0, 100% 0, 100% 80%, 90% 100%, 0 100%, 0 20%);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .btn:hover { background: #00ffcc; color: #000; box-shadow: 0 0 15px #00ffcc; }
+        .btn.active { background: #00ffcc; color: #000; font-weight: bold; box-shadow: 0 0 20px #00ffcc; }
+    </style>
+</head>
+<body>
+
+    <div id="ui-container">
+        <div id="stats-box">
+            <h1>Sistem Performansı</h1>
+            <div class="stat">GPU: <span id="gpu" class="val">Algılanıyor...</span></div>
+            <div class="stat">Mod: <span id="current-mode" class="val">Neon Tunnel</span></div>
+            <div class="stat">FPS: <span id="fps" class="val">0</span></div>
+        </div>
+
+        <div id="controls">
+            <div id="difficulty-control">
+                <div class="difficulty-label">
+                    <span id="difficulty-title">ZORLUK SEVİYESİ</span>
+                    <span id="difficulty-value-display">Değer: <span id="step-count-label">64</span></span>
+                </div>
+                <input type="range" id="difficulty-slider" min="30" max="150" value="64" step="1">
+            </div>
+
+            <div class="btn-container">
+                <button class="btn active" data-demo="tunnel" onclick="loadDemo('tunnel')">1. Neon Tunnel</button>
+                <button class="btn" data-demo="plasma" onclick="loadDemo('plasma')">2. Liquid Plasma</button>
+                <button class="btn" data-demo="grid" onclick="loadDemo('grid')">3. Cyber Grid</button>
+                <button class="btn" data-demo="metaballs" onclick="loadDemo('metaballs')">4. Metaballs</button>
+                <button class="btn" data-demo="clouds" onclick="loadDemo('clouds')">5. Volumetric Clouds</button>
+                
+                <button class="btn" data-demo="abstract" onclick="loadDemo('abstract')">6. Abstract Tunnel</button>
+                <button class="btn" data-demo="mandelbox" onclick="loadDemo('mandelbox')">7. Mandelbox</button>
+                <button class="btn" data-demo="water" onclick="loadDemo('water')">8. Dynamic Water</button>
+                <button class="btn" data-demo="voronoi" onclick="loadDemo('voronoi')">9. Voronoi Cells</button>
+                <button class="btn" data-demo="turbulent" onclick="loadDemo('turbulent')">10. Turbulent Swirl</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <script>
+        // --- TEMEL KURULUM ---
+        const canvas = document.createElement('canvas');
+        document.body.appendChild(canvas);
+
+        const scene = new THREE.Scene();
+        const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+        const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance", canvas: canvas });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+
+        const gl = renderer.getContext();
+        const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
+        const gpuName = debugInfo ? gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) : "Bilinmeyen GPU";
+        document.getElementById('gpu').innerText = gpuName.replace(/ANGLE \((.*)\)/, '$1');
+
+        const slider = document.getElementById('difficulty-slider');
+        const stepCountLabel = document.getElementById('step-count-label');
+        const difficultyTitle = document.getElementById('difficulty-title');
+        const difficultyValueDisplay = document.getElementById('difficulty-value-display');
+        
+        const commonUniforms = {
+            iTime: { value: 0 },
+            iResolution: { value: new THREE.Vector2(window.innerWidth, window.innerHeight) },
+            uDifficulty: { value: parseFloat(slider.value) }
+        };
+
+        // --- ORTAK GÜRÜLTÜ VE HASH FONKSİYONLARI (Düzeltildi) ---
+        const commonNoiseFunctions = `
+            // 2D Noise/Hash
+            float hash12(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+            float noise(vec2 p) {
+                vec2 i = floor(p); vec2 f = fract(p);
+                vec2 u = f*f*(3.0-2.0*f);
+                return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), u.x),
+                           mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x), u.y);
+            }
+            float fbm(vec2 p) {
+                float v = 0.0; float a = 0.5;
+                for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.0; a *= 0.5; } return v;
+            }
+            
+            // 3D Hash/Noise (Clouds, Abstract Tunnel ve Mandelbox için)
+            vec3 hash3(vec3 p) { p = fract(p * 0.3183099); p += dot(p, p.yxz+19.19); return fract((p.xxy + p.yyz + p.zzx) * p.yzx); }
+            float noise3(vec3 p) {
+                vec3 i = floor(p); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+                return mix(mix(mix(dot(hash3(i + vec3(0,0,0)), f - vec3(0,0,0)), dot(hash3(i + vec3(1,0,0)), f - vec3(1,0,0)), f.x),
+                               mix(dot(hash3(i + vec3(0,1,0)), f - vec3(0,1,0)), dot(hash3(i + vec3(1,1,0)), f - vec3(1,1,0)), f.x), f.y),
+                           mix(mix(dot(hash3(i + vec3(0,0,1)), f - vec3(0,0,1)), dot(hash3(i + vec3(1,0,1)), f - vec3(1,0,1)), f.x),
+                               mix(dot(hash3(i + vec3(0,1,1)), f - vec3(0,1,1)), dot(hash3(i + vec3(1,1,1)), f - vec3(1,1,1)), f.x), f.y), f.z);
+            }
+            float fbm3(vec3 p) {
+                float v = 0.0; float a = 0.5;
+                for (int i = 0; i < 4; i++) { v += a * noise3(p); p = p * 2.0; a *= 0.5; } return v;
+            }
+            
+            // 1D Hash (Voronoi için)
+            float hash11(float n) { return fract(sin(n) * 43758.5453); }
+
+            // 2D Hash (Voronoi için)
+            vec2 hash2(vec2 p) {
+                p = fract(p * 0.3183099 + vec2(0.1));
+                p = p * (6.0 - p * 3.0);
+                return fract(p);
+            }
+        `;
+        
+        // --- SHADER KOLEKSİYONU ---
+        
+        // 1. NEON TUNNEL
+        const shaderTunnel = commonNoiseFunctions + `
+            uniform float iTime; uniform vec2 iResolution; uniform float uDifficulty; 
+            vec3 palette(float t) { return vec3(0.5) + vec3(0.5)*cos(6.28*(vec3(1.0)*t+vec3(0.263,0.416,0.557))); }
+            mat2 rot(float a) { float s=sin(a), c=cos(a); return mat2(c,-s,s,c); }
+            float map(vec3 p) {
+                p.z += iTime * 2.0; p.xy *= rot(p.z * 0.1);
+                vec3 q = p; q.xy = (fract(p.xy) - 0.5); q.z = mod(p.z, 1.0) - 0.5;
+                return min(length(q.xy)-0.1, min(length(q.yz)-0.1, length(q.zx)-0.1));
+            }
+            void main() {
+                vec2 uv = (gl_FragCoord.xy * 2.0 - iResolution.xy) / iResolution.y;
+                vec3 ro = vec3(0.0, 0.0, -3.0); vec3 rd = normalize(vec3(uv, 1.0));
+                vec3 col = vec3(0.0); float t = 0.0;
+                for(int i=0; i<150; i++) {
+                    if (float(i) > uDifficulty) break; 
+                    vec3 p = ro + rd * t; float d = map(p); t += d;
+                    if(d<0.001 || t>100.0) break;
+                    col += palette(length(uv) + float(i)*0.02 + iTime*0.2) * (0.02/(abs(d)+0.0001));
+                }
+                gl_FragColor = vec4(col * (1.0/(1.0+t*0.1)), 1.0);
+            }
+        `;
+        // 2. LIQUID PLASMA
+        const shaderPlasma = `
+            uniform float iTime; uniform vec2 iResolution; uniform float uDifficulty;
+            void main() {
+                vec2 uv = (gl_FragCoord.xy * 2.0 - iResolution.xy) / iResolution.y;
+                vec2 uv0 = uv; vec3 finalColor = vec3(0.0);
+                float density = 1.0 + (uDifficulty / 10.0) * 1.5;
+                for(float i = 0.0; i < 7.0; i++){
+                    uv = fract(uv * density) - 0.5;
+                    float d = length(uv) * exp(-length(uv0));
+                    vec3 col = vec3(0.5) + vec3(0.5) * cos(6.28318 * (vec3(1.0) * (length(uv0) + i*.4 + iTime*.4) + vec3(0.263, 0.416, 0.557)));
+                    d = sin(d*8. + iTime)/8.; d = abs(d); d = pow(0.01 / d, 1.2);
+                    finalColor += col * d * 0.5;
+                }
+                gl_FragColor = vec4(finalColor, 1.0);
+            }
+        `;
+        // 3. CYBER GRID
+        const shaderGrid = `
+            uniform float iTime; uniform vec2 iResolution; uniform float uDifficulty;
+            void main() {
+                vec2 uv = (gl_FragCoord.xy - 0.5 * iResolution.xy) / iResolution.y;
+                float horizon = 0.2 * sin(iTime * 0.5); float fov = 0.5; vec3 col = vec3(0.0); float speed = 2.0;
+                if (uv.y < horizon) {
+                    float z = fov / (horizon - uv.y); float x = uv.x * z;
+                    float grid = step(0.95, fract(x * 5.0)) + step(0.95, fract(z * 5.0 + iTime * speed));
+                    vec3 baseColor = vec3(0.8, 0.0, 1.0) * (grid * 0.5); col = baseColor * z * 0.2;
+                    float fogDensity = 5.0 - (uDifficulty / 10.0) * 4.5; col *= smoothstep(fogDensity, 0.0, z);
+                } else { col = vec3(0.0, 0.0, 0.1) * (1.0 - uv.y * 2.0); }
+                gl_FragColor = vec4(col, 1.0);
+            }
+        `;
+        // 4. METABALLS
+        const shaderMetaballs = `
+            uniform float iTime; uniform vec2 iResolution; uniform float uDifficulty;
+            float sphere(vec3 p, float r) { return length(p) - r; }
+            float opSmoothUnion(float d1, float d2, float k) {
+                float h = clamp( 0.5 + 0.5*(d2-d1)/k, 0.0, 1.0 );
+                return mix( d2, d1, h ) - k*h*(1.0-h);
+            }
+            float map(vec3 p) {
+                float d = 1000.0; float numBalls = floor(uDifficulty / 2.0) + 3.0; float ballScale = 0.1 + (uDifficulty / 10.0) * 0.15;
+                for (float i = 0.0; i < 8.0; i++) {
+                    if (i >= numBalls) break; vec3 q = p; q.x += sin(iTime * 0.5 + i * 2.0) * 0.5; q.y += cos(iTime * 0.7 + i * 3.0) * 0.5;
+                    d = opSmoothUnion(d, sphere(q - vec3(sin(iTime*0.7+i), cos(iTime*0.5+i), sin(iTime*0.9+i))*0.4, ballScale), 0.2);
+                } return d;
+            }
+            vec3 calcNormal(vec3 p) { vec2 e = vec2(0.001, 0.0); return normalize(vec3(map(p+e.xyy) - map(p-e.xyy), map(p+e.yxy) - map(p-e.yxy), map(p+e.yyx) - map(p-e.yyx))); }
+            void main() {
+                vec2 uv = (gl_FragCoord.xy * 2.0 - iResolution.xy) / iResolution.y; vec3 ro = vec3(0.0, 0.0, -3.0); vec3 rd = normalize(vec3(uv, 1.0)); vec3 col = vec3(0.0); float t = 0.0;
+                for(int i=0; i<100; i++) { vec3 p = ro + rd * t; float d = map(p); t += d; if(d<0.001 || t>10.0) break; }
+                if (t < 10.0) { vec3 p = ro + rd * t; vec3 normal = calcNormal(p); vec3 lightDir = normalize(vec3(0.8, 0.5, -0.7));
+                    float diff = clamp(dot(normal, lightDir), 0.0, 1.0);
+                    col = vec3(0.2, 0.4, 0.8) * diff + vec3(0.1, 0.2, 0.3); col += pow(diff, 16.0) * 0.5;
+                } gl_FragColor = vec4(col, 1.0);
+            }
+        `;
+        // 5. VOLUMETRIC CLOUDS (Noise fonksiyonları global olanlardan çekildi)
+        const shaderClouds = commonNoiseFunctions + `
+            uniform float iTime; uniform vec2 iResolution; uniform float uDifficulty;
+            
+            float cloudDensity(vec3 p) {
+                float d = 0.0; d += fbm3(p * 2.0 + iTime * 0.1) * 0.5; d += fbm3(p * 4.0 + iTime * 0.2) * 0.25; d += fbm3(p * 8.0 + iTime * 0.3) * 0.125;
+                return d - 0.5;
+            }
+            void main() {
+                vec2 uv = (gl_FragCoord.xy * 2.0 - iResolution.xy) / iResolution.y;
+                vec3 ro = vec3(0.0, 1.0, -iTime * 0.1); vec3 rd = normalize(vec3(uv * 1.5, 1.0));
+                vec3 sunDir = normalize(vec3(0.8, 0.5, 0.2)); vec3 sunColor = vec3(1.0, 0.8, 0.6);
+                vec3 col = vec3(0.0); float totalDensity = 0.0;
+                float numSteps = uDifficulty; float stepSize = 10.0 / 150.0;
+                for (float i = 0.0; i < 150.0; i++) {
+                    if (i >= numSteps) break; vec3 p = ro + rd * (i * stepSize);
+                    float density = cloudDensity(p * 0.5);
+                    if (density > 0.0) {
+                        float light = clamp(dot(normalize(p - ro), sunDir) * 0.5 + 0.5, 0.0, 1.0);
+                        col += sunColor * density * light * 0.05; totalDensity += density * 0.05;
+                    } col = mix(col, vec3(0.0), totalDensity * 0.5);
+                } gl_FragColor = vec4(col + vec3(0.05, 0.1, 0.15) * (1.0 - totalDensity), 1.0);
+            }
+        `;
+        // 6. ABSTRACT TUNNEL (Noise fonksiyonları global olanlardan çekildi)
+        const shaderAbstract = commonNoiseFunctions + `
+            uniform float iTime; uniform vec2 iResolution; uniform float uDifficulty;
+            
+            float abs_fbm(vec3 p) {
+                float f = 0.0; float freq = 1.0; float amp = 0.5;
+                float freq_mult = 1.0 + (uDifficulty / 10.0) * 4.0;
+                for (int i = 0; i < 5; i++) { f += amp * noise3(p * freq * freq_mult); freq *= 2.0; amp *= 0.5; } return f;
+            }
+            void main() {
+                vec2 uv = (gl_FragCoord.xy * 2.0 - iResolution.xy) / iResolution.y; vec3 col = vec3(0.0);
+                vec3 camPos = vec3(0.0, 0.0, iTime * 0.5); vec3 camDir = normalize(vec3(uv, 1.0));
+                float distortion = uDifficulty / 10.0 * 0.5; camDir.xy += sin(iTime * 0.2) * distortion;
+                float t = 0.0;
+                for (int i = 0; i < 100; i++) {
+                    t += 0.05; vec3 p = camPos + camDir * t;
+                    float val = abs_fbm(p);
+                    if (val > 0.5 && val < 0.6) {
+                        col = vec3(0.2, 0.8, 1.0) * val;
+                        col *= smoothstep(0.0, 10.0, t) * (1.0 - smoothstep(10.0, 20.0, t)); break;
+                    } col += vec3(0.01, 0.005, 0.02) * (1.0 - t/20.0);
+                } gl_FragColor = vec4(col, 1.0);
+            }
+        `;
+        // 7. MANDELBOX FRACTAL (Hata düzeltildi: SDF fonksiyonu ve normal hesabı eklendi)
+        const shaderMandelbox = commonNoiseFunctions + `
+            uniform float iTime; uniform vec2 iResolution; uniform float uDifficulty;
+            
+            // Mandelbox SDF
+            float map(vec3 p, out float iters) {
+                vec3 q = p; 
+                float dr = 1.0; // Differantial term
+                float r2 = 0.0; // Radius squared
+                float power = 8.0; 
+                float fixedRadius2 = 2.0; 
+                float minRadius2 = 0.25;
+
+                for (int i = 0; i < 300; i++) {
+                    if (float(i) > uDifficulty) break;
+                    
+                    q = clamp(q, -1.0, 1.0) * 2.0 - q; // Box Fold
+                    r2 = dot(q, q);
+                    
+                    if(r2 > fixedRadius2) break;
+                    
+                    // Sphere Fold
+                    if(r2 < minRadius2) {
+                        float temp = (fixedRadius2 / minRadius2);
+                        q *= temp;
+                        dr *= temp;
+                    } else if (r2 < fixedRadius2) {
+                        float temp = fixedRadius2 / r2;
+                        q *= temp;
+                        dr *= temp;
+                    }
+                    
+                    q = power * q + p;
+                    dr = power * dr * length(q) + 1.0;
+                    iters = float(i) / 300.0;
+                }
+                return 0.5 * log(r2) * r2 / dr;
+            }
+
+            vec3 calcNormal(vec3 p) {
+                vec2 e = vec2(0.001, 0.0); float iters;
+                return normalize(vec3(
+                    map(p+e.xyy, iters) - map(p-e.xyy, iters),
+                    map(p+e.yxy, iters) - map(p-e.yxy, iters),
+                    map(p+e.yyx, iters) - map(p-e.yyx, iters)
+                ));
+            }
+
+            void main() {
+                vec2 uv = (gl_FragCoord.xy * 2.0 - iResolution.xy) / iResolution.y;
+                vec3 ro = vec3(0.0, 0.0, iTime * 0.5);
+                vec3 rd = normalize(vec3(uv, 1.0));
+                
+                vec3 col = vec3(0.0); float t = 0.0; float iters = 0.0;
+                
+                for(int i=0; i<300; i++) { 
+                    vec3 p = ro + rd * t;
+                    float d = map(p, iters);
+                    t += d;
+                    if(t > 15.0 || d < 0.0001) break;
+                }
+
+                if (t < 15.0) {
+                    vec3 p = ro + rd * t;
+                    vec3 N = calcNormal(p);
+                    vec3 L = normalize(vec3(0.8, 0.5, -0.7));
+                    float diff = clamp(dot(N, L), 0.0, 1.0);
+                    
+                    vec3 color1 = vec3(0.8, 0.5, 0.2); // Altın
+                    vec3 color2 = vec3(0.1, 0.5, 1.0); // Mavi
+                    col = mix(color1, color2, iters) * diff + pow(diff, 16.0) * 0.5; 
+                }
+                gl_FragColor = vec4(col * (1.0/(1.0+t*0.5)), 1.0);
+            }
+        `;
+        // 8. DYNAMIC WATER
+        const shaderWater = commonNoiseFunctions + `
+            uniform float iTime; uniform vec2 iResolution; uniform float uDifficulty;
+            float waveHeight(vec2 p) {
+                float freq = 10.0 + uDifficulty;
+                return sin(p.x * freq + iTime * 2.0) * 0.05 + cos(p.y * freq * 0.7 + iTime * 1.5) * 0.03;
+            }
+            vec3 calcNormal(vec2 p) {
+                vec2 e = vec2(0.005, 0.0);
+                float hx = waveHeight(p + e.xy) - waveHeight(p - e.xy);
+                float hy = waveHeight(p + e.yx) - waveHeight(p - e.yx);
+                return normalize(vec3(hx, 1.0, hy));
+            }
+            void main() {
+                vec2 uv = gl_FragCoord.xy / iResolution.xy; vec2 p = uv * 2.0 - 1.0; p.x *= iResolution.x / iResolution.y;
+                vec3 lightDir = normalize(vec3(0.5, 0.8, -0.7)); vec3 cameraPos = vec3(0.0, 1.0, 0.0);
+                vec3 rayDir = normalize(vec3(p.x, p.y, 1.0)); float t = -cameraPos.y / rayDir.y; vec3 surfacePos = cameraPos + rayDir * t;
+                vec3 N = calcNormal(surfacePos.xz * 1.5);
+                float fresnel = pow(1.0 - max(0.0, dot(N, -rayDir)), 5.0);
+                float diffuse = max(0.0, dot(N, lightDir));
+                float specular = pow(max(0.0, dot(reflect(-lightDir, N), -rayDir)), 64.0);
+                vec3 ambient = vec3(0.1, 0.15, 0.2); vec3 waterColor = vec3(0.1, 0.4, 0.6) * (1.0 - fresnel);
+                vec3 reflectionColor = vec3(1.0, 1.0, 1.0) * fresnel;
+                vec3 finalCol = ambient + waterColor * diffuse + reflectionColor + specular * 0.8;
+                gl_FragColor = vec4(finalCol, 1.0);
+            }
+        `;
+
+        // 9. VORONOI CELLS (Hash fonksiyonları global olanlardan çekildi)
+        const shaderVoronoi = commonNoiseFunctions + `
+            uniform float iTime; uniform vec2 iResolution; uniform float uDifficulty;
+            
+            // Voronoi Distance Calculation
+            vec2 voronoi(in vec2 x) {
+                vec2 p = floor(x);
+                vec2 f = fract(x);
+                float res = 8.0;
+                vec2 cell = vec2(0.0);
+                
+                for(int j=-1; j<=1; j++) {
+                    for(int i=-1; i<=1; i++) {
+                        vec2 g = vec2(float(i), float(j));
+                        vec2 o = hash2(p + g); // Global hash2 kullanıldı
+                        vec2 r = g - f + o;
+                        float d = dot(r, r);
+                        if( d < res ) {
+                            res = d;
+                            cell = p + g;
+                        }
+                    }
+                }
+                return vec2(sqrt(res), dot(cell, vec2(1.0, 0.0)));
+            }
+
+            void main() {
+                vec2 uv = (gl_FragCoord.xy * 2.0 - iResolution.xy) / iResolution.y;
+                vec2 p = uv * 5.0 + iTime * 0.1;
+                
+                float frequency = 1.0 + uDifficulty * 0.5;
+                
+                vec2 v = voronoi(p * frequency);
+                
+                float d1 = v.x;
+                float d2 = voronoi(p * frequency * 1.01).x;
+                float edge = abs(d1 - d2);
+                
+                vec3 col = vec3(0.0);
+                col += vec3(0.2, 0.4, 0.6) * (d1 * 2.0);
+                col += vec3(1.0, 0.5, 0.0) * pow(edge * 50.0, 2.0);
+                
+                gl_FragColor = vec4(col, 1.0);
+            }
+        `;
+
+        // 10. TURBULENT SWIRL (Noise fonksiyonları global olanlardan çekildi)
+        const shaderSwirl = commonNoiseFunctions + `
+            uniform float iTime; uniform vec2 iResolution; uniform float uDifficulty;
+            
+            float turbulent_fbm(vec2 p) {
+                float v = 0.0;
+                float a = 0.5;
+                for (int i = 0; i < 5; i++) {
+                    v += a * abs(noise(p)); // Global 2D noise kullanıldı
+                    p = p * 2.0;
+                    a *= 0.5;
+                }
+                return v;
+            }
+
+            void main() {
+                vec2 uv = (gl_FragCoord.xy * 2.0 - iResolution.xy) / iResolution.y;
+                vec2 p = uv * 2.0;
+                
+                float warp_strength = uDifficulty / 10.0;
+                
+                // Koordinat bükülmesi (Domain Warping)
+                vec2 q = p + vec2(turbulent_fbm(p + iTime * 0.1), turbulent_fbm(p + iTime * 0.1 + 5.2)) * warp_strength;
+                vec2 r = p + vec2(turbulent_fbm(q + iTime * 0.2), turbulent_fbm(q + iTime * 0.2 + 8.1)) * warp_strength * 0.5;
+                
+                float d = turbulent_fbm(r * 4.0);
+                
+                vec3 col = vec3(0.0);
+                vec3 colorA = vec3(0.0, 0.2, 0.5);
+                vec3 colorB = vec3(0.8, 0.1, 0.1);
+                
+                col = mix(colorA, colorB, d * d);
+                col *= 1.5 * d;
+                
+                gl_FragColor = vec4(col, 1.0);
+            }
+        `;
+
+
+        const demos = {
+            'tunnel':    { name: "1. Neon Tunnel", shader: shaderTunnel, sliderMin: 30, sliderMax: 150, sliderLabel: "Ray Steps" },
+            'plasma':    { name: "2. Liquid Plasma", shader: shaderPlasma, sliderMin: 1, sliderMax: 10,  sliderLabel: "Noise Detail" },
+            'grid':      { name: "3. Cyber Grid", shader: shaderGrid,   sliderMin: 1, sliderMax: 10,  sliderLabel: "Fog Density" },
+            'metaballs': { name: "4. Metaballs", shader: shaderMetaballs, sliderMin: 1, sliderMax: 10,  sliderLabel: "Blob Count" },
+            'clouds':    { name: "5. Volumetric Clouds", shader: shaderClouds, sliderMin: 30, sliderMax: 150, sliderLabel: "Sample Quality" },
+            'abstract':  { name: "6. Abstract Tunnel", shader: shaderAbstract, sliderMin: 1, sliderMax: 10,  sliderLabel: "Distortion/Freq" },
+            'mandelbox': { name: "7. Mandelbox Fractal", shader: shaderMandelbox, sliderMin: 30, sliderMax: 300, sliderLabel: "Ray Iterations" },
+            'water':     { name: "8. Dynamic Water", shader: shaderWater, sliderMin: 1, sliderMax: 15, sliderLabel: "Wave Detail" },
+            'voronoi':   { name: "9. Voronoi Cells", shader: shaderVoronoi, sliderMin: 1, sliderMax: 10, sliderLabel: "Cell Frequency" },
+            'turbulent': { name: "10. Turbulent Swirl", shader: shaderSwirl, sliderMin: 1, sliderMax: 10, sliderLabel: "Swirl Intensity" }
+        };
+
+        // Başlangıç Materyali
+        let currentDemoKey = 'tunnel';
+        const material = new THREE.ShaderMaterial({
+            fragmentShader: demos[currentDemoKey].shader,
+            uniforms: commonUniforms
+        });
+
+        const plane = new THREE.PlaneGeometry(2, 2);
+        const mesh = new THREE.Mesh(plane, material);
+        scene.add(mesh);
+        
+        // --- UI KONTROLÜ ---
+
+        // 1. Slider Hareketi
+        slider.oninput = function() {
+            const difficultyValue = parseFloat(this.value);
+            commonUniforms.uDifficulty.value = difficultyValue;
+            stepCountLabel.innerText = difficultyValue.toFixed(0);
+        };
+
+        // 2. Demo Değiştirme
+        window.loadDemo = function(key) {
+            currentDemoKey = key;
+            material.fragmentShader = demos[key].shader;
+            material.needsUpdate = true;
+
+            document.getElementById('current-mode').innerText = demos[key].name;
+
+            // Slider ayarlarını değiştir
+            slider.min = demos[key].sliderMin;
+            slider.max = demos[key].sliderMax;
+            slider.step = (demos[key].sliderMax - demos[key].sliderMin) > 50 ? 5 : 1;
+            slider.value = demos[key].sliderMax * 0.6;
+            difficultyTitle.innerText = demos[key].sliderLabel;
+            
+            // Slider değeri uniform'a aktar
+            commonUniforms.uDifficulty.value = parseFloat(slider.value);
+            stepCountLabel.innerText = parseFloat(slider.value).toFixed(0);
+
+            // Buton aktifliğini ayarla
+            document.querySelectorAll('.btn').forEach(b => b.classList.remove('active'));
+            document.querySelector(`.btn[data-demo="${key}"]`).classList.add('active');
+        };
+
+        // --- RENDER DÖNGÜSÜ ---
+        let lastTime = performance.now();
+        let frameCount = 0;
+        const fpsElem = document.getElementById('fps');
+
+        function animate(time) {
+            requestAnimationFrame(animate);
+            commonUniforms.iTime.value = time * 0.001;
+            renderer.render(scene, camera);
+
+            // FPS Hesapla
+            const now = performance.now();
+            frameCount++;
+            if (now - lastTime >= 1000) {
+                fpsElem.innerText = frameCount;
+                frameCount = 0;
+                lastTime = now;
+            }
+        }
+        
+        // Resize
+        window.addEventListener('resize', () => {
+            const width = window.innerWidth;
+            const height = window.innerHeight;
+            renderer.setSize(width, height);
+            commonUniforms.iResolution.value.set(width, height);
+        });
+
+        // Başlangıçta ilk demo ve slider ayarları yüklensin
+        loadDemo('tunnel');
+        animate();
+    </script>
+</body>
+</html>
